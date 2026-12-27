@@ -1,0 +1,4 @@
+# Keep icons, images and fonts byte-for-byte on every platform.
+*.ico binary
+*.png binary
+*.ttf binary

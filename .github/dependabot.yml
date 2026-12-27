@@ -1,0 +1,24 @@
+# Once a week, GitHub opens a pull request for any updates. New versions wait
+# a week first, as a tampered release is usually spotted within days. Fixes
+# for known vulnerabilities don't wait: turn on "Dependabot security updates"
+# in the repository's settings for those.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      dependencies:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

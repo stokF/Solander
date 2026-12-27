@@ -1,0 +1,10 @@
+# Protections for the Windows .exe that the compiler leaves off unless asked.
+# tests/windows_exe.rs checks that they took.
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+    # Builds the Visual C++ runtime in, so there's no DLL to install or to swap.
+    "-Ctarget-feature=+crt-static",
+    # Control Flow Guard: Windows ends the program if something tries to send it
+    # off to code that isn't its own.
+    "-Ccontrol-flow-guard=yes",
+]

@@ -1,0 +1,125 @@
+# Tests the app and builds the Windows .exe and installer on every push and
+# pull request. Download them from the run's summary page under "Artifacts".
+# Push a version tag (for example v0.5.0) to publish them as a GitHub release.
+#
+# How this is kept safe:
+# - It only uses GitHub's own actions, each fixed to an exact commit, so a
+#   version tag that's been tampered with can't change what runs here.
+#   Dependabot suggests updates (see .github/dependabot.yml).
+# - Nothing here can change the repository, apart from the last job, which
+#   only runs for a version tag.
+# - Nothing is cached, so every build starts clean.
+
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+# A newer push replaces a build that's still going, except for releases.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  windows:
+    name: Test and build on Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Rust comes with GitHub's Windows machines.
+      - name: Test
+        run: |
+          rustc --version
+          cargo test --locked
+      # GitHub sets GITHUB_REPOSITORY here, which is how the app knows
+      # where to look for new versions.
+      - name: Build the app
+        run: cargo build --release --locked
+      - name: Read the version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          # A release tagged v0.5.0 must contain version 0.5.0, or the app's
+          # update check would keep offering it to itself.
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "The tag $env:GITHUB_REF_NAME doesn't match the version in Cargo.toml ($version)."
+          }
+          "number=$version" >> $env:GITHUB_OUTPUT
+      - name: Build the installer
+        # A release needs its installer. Otherwise, the .exe alone will do.
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          function Find-Compiler {
+            Resolve-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue |
+              Select-Object -First 1 -ExpandProperty Path
+          }
+          $iscc = Find-Compiler
+          if (-not $iscc) {
+            # It comes with GitHub's Windows machines, but it has been left out before.
+            choco install innosetup --version=6.7.1 --yes --no-progress | Out-Host
+            $iscc = Find-Compiler
+          }
+          if (-not $iscc) { throw "Couldn't find Inno Setup's ISCC.exe." }
+          & $iscc "/DAppVersion=$env:VERSION" "/DRepository=$env:GITHUB_REPOSITORY" "/DPublisher=$env:GITHUB_REPOSITORY_OWNER" installer\solander.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup couldn't build the installer." }
+      - name: Gather the downloads
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\solander.exe dist\
+          Copy-Item target\installer\*.exe dist\ -ErrorAction SilentlyContinue
+      - name: Keep the downloads
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: solander-windows
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    needs: windows
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # creates the release
+      id-token: write # signs the build record below
+      attestations: write # stores it
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: solander-windows
+          path: dist
+      - name: List checksums
+        working-directory: dist
+        run: sha256sum -- *.exe > SHA256SUMS.txt
+      # A signed record that these exact files were built by this workflow
+      # from this repository. Anyone can check a download with:
+      #   gh attestation verify solander-setup-0.5.0.exe --repo OWNER/solander
+      # Free for public repositories; private ones need GitHub Enterprise.
+      - name: Record where the files were built
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*.exe
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/* --verify-tag --title "Solander ${TAG#v}" --generate-notes

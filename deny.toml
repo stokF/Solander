@@ -1,0 +1,42 @@
+# What the "Dependency check" workflow allows. To run it on your own computer:
+#   cargo install cargo-deny --locked
+#   cargo deny check
+
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+
+# Known vulnerabilities, and versions their authors have withdrawn.
+[advisories]
+yanked = "deny"
+
+# Licences that let anyone use, change and share the app, whatever licence it
+# has itself. A dependency under any other fails the check.
+[licenses]
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+# Fine to use as it is. Only changes to this crate's own files would have to be shared.
+exceptions = [{ crate = "option-ext", allow = ["MPL-2.0"] }]
+# The app itself isn't published on crates.io, so it needn't declare one.
+private = { ignore = true }
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+
+# Everything comes from crates.io, never from an address typed into Cargo.toml.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
