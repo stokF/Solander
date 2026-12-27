@@ -44,7 +44,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 
 [target.'cfg(windows)'.dependencies]
 # For one call as the app starts: see main.rs.
-windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.101", features = ["Win32_System_LibraryLoader"] }
 
 [dev-dependencies]
 tempfile = "3.27"
